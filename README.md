@@ -1,5 +1,7 @@
 # Live-Ops Event Readiness Assistant
 
+Built for **Homework 01 in the Prompt Engineering course**. The project compares baseline, structured, and few-shot prompts across the same tool-calling scenarios.
+
 An English-language chatbot for a fictional mobile game studio. A producer proposes an event, and the assistant checks its calendar slot and gem rewards. It shows conflicts, the next slot of the same duration, and the largest reward that fits both the per-player cap and the event budget. Its tools read only the sample calendar and reward policy.
 
 ## Run the chat UI
