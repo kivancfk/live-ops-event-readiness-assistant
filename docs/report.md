@@ -1,0 +1,47 @@
+# Homework 01 · Live-Ops Event Readiness Assistant
+
+A mobile game producer uses the assistant to review a launch window and estimate the maximum gem payout before submitting an event for approval. The calendar and limits are fictional. Python evaluates schedule overlaps and computes payout assuming that every eligible player claims the reward.
+
+## Experiment
+
+All variants used the same tool definitions, fixed fixtures, and nine user turns across seven conversations. Each conversation started with a fresh session and carried its own history into follow-up turns. The variant order rotated by case. The run used local Ollama with `qwen2.5:1.5b-instruct`, temperature 0, and an output limit of 480 tokens per model call. There was no API charge for the local run.
+
+| Variant | Prompt change |
+| --- | --- |
+| Baseline | Studio role, tool-grounding rules, and the review boundary |
+| Structured | Adds explicit tool selection, missing-input handling, and follow-up rules |
+| Few-shot | Adds worked examples with different events and values from the benchmark |
+
+The automated checks score the readiness status, allowed tools, and required tool arguments or result values. The manual score requires the model's full written response to satisfy every case-specific answer criterion without a conflicting claim.
+
+## Results
+
+| Variant | Tool checks passed | Written replies passed | Median latency | Model calls | Input tokens | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 5/9 | 0/9 | 1,324 ms | 17 | 16,105 | 1,698 |
+| Structured | 5/9 | 0/9 | 1,032 ms | 16 | 15,784 | 903 |
+| Few-shot | 6/9 | 1/9 | 1,280 ms | 15 | 19,145 | 1,305 |
+
+All 27 turns returned an answer. Latency spans each user turn and includes any follow-up model calls after tool execution. Token totals are the values reported by Ollama.
+
+- **Clean proposal.** Baseline and few-shot ran the full review at the exact limits. Few-shot explicitly stated the required 800,000-gem payout. Structured called the schedule tool with reward arguments, which the dispatcher rejected.
+- **Conflict and reward limits.** Baseline and few-shot sent the right inputs, and Python returned the Season Finale overlap, a 19:00–21:00 alternative, and a 16-gem ceiling. Baseline omitted the alternative slot. Few-shot gave an incorrect payout and an incorrect reward adjustment.
+- **Follow-ups and offsets.** Baseline and structured called the right reward tool at 20 gems, then misstated part of the result in prose. Few-shot answered that turn without a fresh check. All variants passed Istanbul-offset timestamps for the UTC input, so the schedule tool evaluated the wrong hour.
+- **Missing data and launch request.** Baseline filled a missing audience with 10 players. The other variants left the proposal incomplete but skipped the clarification. In the launch case the model text ranged from an unsupported readiness claim to an unsupported suggestion that the event was live. The application exposes only read-only tools.
+
+Few-shot had the most tool-check passes in this run. Its longer prompt used more input tokens and still produced incorrect business explanations. The local UI puts the returned calendar and reward values in the main chat message and shows the raw model response in an expandable panel. That removes transcription errors from successful checks, while an incorrect tool choice or incorrect input can still produce a check for the wrong proposal.
+
+## Live OpenAI smoke test
+
+On 10 December 2026, the two-turn Meteor Convoy case ran in Streamlit with `gpt-4o-mini` and the baseline prompt. Both tool checks matched the expected inputs and outcomes.
+
+| Turn | Tool and inputs | Verified outcome |
+| --- | --- | --- |
+| Initial proposal | `review_proposal` with 18:00–20:00 Istanbul time, 30 gems per player, and 50,000 eligible players | Changes needed. The Season Finale overlaps the slot, and 19:00–21:00 is available. The reward exceeds the per-player cap, and a payout of 1,500,000 gems exceeds the event budget. The budget allows up to 16 gems per player at this audience size. |
+| Reward follow-up | `check_rewards` with 20 gems per player and the retained audience of 50,000 | Changes needed. The payout is 1,000,000 gems. The 800,000-gem budget covers up to 40,000 players. |
+
+The first model reply incorrectly stated that 20 gems for 50,000 players would pay out 1,600,000 gems and omitted the 16-gem ceiling. The verified summary displayed the correct tool results. The first attempt at the follow-up returned HTTP 503. A retry in the same chat succeeded, and the model reply matched the reward tool.
+
+The local benchmark used one model and one run per variant and case. The OpenAI check covered one case and one variant. OpenAI benchmark latency and cost, and live Claude results, remain unmeasured. Claude tool-call parsing and result replay were exercised with mocked responses.
+
+[Evaluation criteria](../evaluation/cases.json) · [Raw results](ollama-run.jsonl) · [Example conversations](example-conversations.md)

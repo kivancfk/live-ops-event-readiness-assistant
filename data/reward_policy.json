@@ -1,0 +1,5 @@
+{
+  "currency": "gems",
+  "max_gems_per_player": 20,
+  "event_budget_gems": 800000
+}
