@@ -39,7 +39,8 @@ def main():
             continue
         if turn.readiness:
             print(f"[{turn.readiness}]")
-        print((verified_summary(turn.tools) if not turn.stopped else "") or turn.text)
+        summary = "" if turn.stopped or turn.audience_clarification else verified_summary(turn.tools)
+        print(summary or turn.text)
 
 
 if __name__ == "__main__":

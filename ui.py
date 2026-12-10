@@ -20,7 +20,7 @@ EXAMPLE = (
 def show_turn(turn: Turn):
     if turn.readiness:
         st.badge(turn.readiness, color=STATUS_COLORS[turn.readiness])
-    summary = verified_summary(turn.tools) if not turn.stopped else ""
+    summary = "" if turn.stopped or turn.audience_clarification else verified_summary(turn.tools)
     st.markdown(summary or turn.text)
     if summary:
         with st.expander("Model reply"):
