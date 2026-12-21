@@ -3,14 +3,35 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+import re
+from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path(__file__).resolve().parent
 READY = "Ready for review"
 CHANGES = "Changes needed"
 MORE_INFO = "More information needed"
+
+CONVERTER_DESIGNS = ("converter", "validated-converter")
+DEFAULT_TIMEZONE_DESIGN = "validated-converter"
+
+# Bind UTC to an input time range or an explicit source-zone declaration.
+# An output preference ("show this in UTC") and UTC+03:00 are different inputs.
+_CLOCK = r"(?<![\w:])(?:[01]?\d|2[0-3])(?::[0-5]\d(?::[0-5]\d)?(?:\s*[ap]m)?|\s*[ap]m)\b"
+_UTC = r"\bUTC\b(?!\s*[+\-−]\s*\d)"
+_RANGE = rf"{_CLOCK}(?:\s+{_UTC})?\s*(?:to|until|through|[-–—])\s*{_CLOCK}"
+_SOURCE_UTC = re.compile(
+    rf"{_RANGE}\s*(?:\(\s*|in\s+)?{_UTC}|"
+    rf"{_UTC}\s*[:,]?\s*(?:from\s+)?{_RANGE}|"
+    rf"\b(?:all times (?:are )?(?:in )?|source time\s*zone\s*(?:[:=]|is)\s*){_UTC}|"
+    rf"(?:^|[.;]\s*)use\s+{_UTC}\s*(?:[.;]|$)",
+    re.IGNORECASE,
+)
+
+
+def explicit_utc_source(message):
+    return bool(_SOURCE_UTC.search(message))
 
 
 def parse_time(value):
@@ -84,7 +105,15 @@ def verified_summary(trace):
 
 
 class PlanningData:
-    def __init__(self, directory=ROOT / "data"):
+    def __init__(self, directory=ROOT / "data", *, timezone_design=DEFAULT_TIMEZONE_DESIGN, nullable_audience=True):
+        self.timezone_design = timezone_design
+        self.tools = schedule_tools(timezone_design).copy()
+        if not nullable_audience:
+            # Keep the submitted tool schemas available for v1 prompt comparisons.
+            for name in ("check_rewards", "review_proposal"):
+                schema = self.tools[name]
+                fields = {**schema["parameters"]["properties"], "eligible_players": {"type": "integer", "minimum": 1}}
+                self.tools[name] = tool(name, schema["description"], fields)
         calendar = json.loads((directory / "event_calendar.json").read_text(encoding="utf-8"))
         self.timezone = ZoneInfo(calendar["timezone"])
         self.start = parse_time(calendar["planning_start"])
@@ -100,6 +129,30 @@ class PlanningData:
             "start": start.astimezone(self.timezone).isoformat(timespec="seconds"),
             "end": end.astimezone(self.timezone).isoformat(timespec="seconds"),
         }
+
+    def convert_slot(self, start, end, timezone):
+        if not isinstance(timezone, str) or not timezone:
+            raise ValueError("Supply the source timezone, such as UTC or Europe/Istanbul.")
+        try:
+            zone = self.timezone if timezone == "studio" else ZoneInfo(timezone)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("Unknown source timezone. Use UTC or an IANA timezone name.") from exc
+        instants = []
+        for value in (start, end):
+            if not isinstance(value, str) or "T" not in value:
+                raise ValueError("Supply the producer's local date and time, e.g. 2026-12-18T14:00.")
+            wall = datetime.fromisoformat(value)
+            if wall.tzinfo is not None:
+                raise ValueError("Copy the clock time without an offset and supply timezone separately.")
+            # A daylight-saving transition can give a wall time zero or two valid instants.
+            candidates = {wall.replace(tzinfo=zone, fold=fold).astimezone(dt_timezone.utc) for fold in (0, 1)}
+            valid = [utc for utc in candidates if utc.astimezone(zone).replace(tzinfo=None) == wall]
+            if len(valid) != 1:
+                raise ValueError("This local time is ambiguous or nonexistent. Ask for the time in UTC.")
+            instants.append(valid[0])
+        if instants[1] <= instants[0]:
+            raise ValueError("The end time must be after the start time.")
+        return self._slot(*instants)
 
     def check_schedule(self, start, end):
         start, end = parse_time(start), parse_time(end)
@@ -168,13 +221,17 @@ class PlanningData:
         }
 
     def run(self, name, arguments):
-        if name not in TOOLS:
+        if name not in self.tools:
             return {"error": "Unknown tool."}
         if not isinstance(arguments, dict):
             return {"error": "Tool arguments must be a JSON object."}
-        if arguments.keys() != TOOLS[name]["parameters"]["properties"].keys():
+        if arguments.keys() != self.tools[name]["parameters"]["properties"].keys():
             return {"error": "Supply exactly the arguments defined in the tool schema."}
         try:
+            if self.timezone_design == "field" and name in ("check_schedule", "review_proposal"):
+                arguments = arguments.copy()
+                slot = self.convert_slot(arguments["start"], arguments["end"], arguments.pop("timezone"))
+                arguments.update(slot)
             return getattr(self, name)(**arguments)
         except (ValueError, OverflowError) as exc:
             return {"error": str(exc)}
@@ -186,7 +243,10 @@ SCHEDULE_FIELDS = {
 }
 REWARD_FIELDS = {
     "gems_per_player": {"type": "integer", "minimum": 1},
-    "eligible_players": {"type": "integer", "minimum": 1},
+    "eligible_players": {
+        "type": ["integer", "null"], "minimum": 1,
+        "description": "Positive count supplied by the producer for this event. Send null if unknown. Never guess.",
+    },
 }
 
 
@@ -223,3 +283,28 @@ TOOLS = {
         ),
     )
 }
+
+
+def schedule_tools(design):
+    if design == "v1":
+        return TOOLS
+    if design != "field" and design not in CONVERTER_DESIGNS:
+        raise ValueError(f"Unknown timezone design: {design}")
+    local_fields = {
+        "start": {"type": "string", "description": "Original ISO local start, with date and clock time as stated. Omit the offset."},
+        "end": {"type": "string", "description": "Original ISO local end, with date and clock time as stated. Omit the offset."},
+        "timezone": {"type": "string", "description": "Producer's source zone, e.g. UTC or Europe/Istanbul. Use studio when omitted."},
+    }
+    tools = TOOLS.copy()
+    for name in ("check_schedule", "review_proposal"):
+        original = TOOLS[name]
+        fields = original["parameters"]["properties"]
+        if design == "field":
+            description = " Copy the producer's clock times and timezone directly. Python converts them."
+            fields = {**fields, **local_fields}
+        else:
+            description = " First call convert_slot, then pass its returned start and end unchanged."
+        tools[name] = tool(name, original["description"] + description, fields)
+    if design in CONVERTER_DESIGNS:
+        tools["convert_slot"] = tool("convert_slot", "Convert the producer's original clock times into studio timestamps before a schedule check or full review.", local_fields)
+    return tools

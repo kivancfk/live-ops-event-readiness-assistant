@@ -3,11 +3,13 @@
 import json
 import os
 import unittest
+from io import BytesIO
+from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
 from agent import ASK_AUDIENCE, MAX_MODEL_CALLS, Agent
 from audience import player_counts
-from providers import Provider, ProviderError
+from providers import MAX_OUTPUT_TOKENS, Provider, ProviderError
 from readiness import CHANGES, MORE_INFO, READY, PlanningData
 
 
@@ -62,7 +64,116 @@ class PlanningTests(unittest.TestCase):
         self.assertIn("error", self.data.run("check_rewards", {"gems_per_player": 10}))
 
 
+class ProviderTests(unittest.TestCase):
+    def test_openai_luna_disables_reasoning_for_chat_completions_tools(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"}):
+            luna = Provider("openai", "gpt-6-luna")
+            mini = Provider("openai", "gpt-4o-mini")
+        for provider, expected in ((luna, "none"), (mini, None)):
+            with patch.object(provider, "_post", return_value=openai_reply(text="Done.")) as post:
+                provider.complete("test", [])
+            payload = post.call_args.args[0]
+            self.assertEqual(payload.get("reasoning_effort"), expected)
+            self.assertTrue(payload["tools"])
+            self.assertEqual(payload["max_completion_tokens"], 480)
+
+    def test_http_failures_have_actionable_messages(self):
+        for name, status, metadata, expected in (
+            ("openai", 401, {"code": "invalid_api_key"}, "Check OPENAI_API_KEY"),
+            ("claude", 403, {}, "workspace permissions"),
+            ("openai", 404, {"code": "model_not_found"}, "model access"),
+            ("ollama", 404, {}, "pull it with Ollama"),
+            ("claude", 402, {}, "billing problem"),
+            ("openai", 429, {"type": "insufficient_quota"}, "billing or usage limit"),
+            ("claude", 429, {"details": {"error_code": "enforced_spend_limit_reached"}}, "billing or usage limit"),
+            ("claude", 429, {"type": "rate_limit_error"}, "rate-limiting"),
+            ("openai", 503, {}, "temporarily unavailable or overloaded"),
+            ("claude", 529, {}, "temporarily unavailable or overloaded"),
+            ("claude", 500, {"type": "timeout_error"}, "timed out"),
+            ("openai", 400, {"code": "context_length_exceeded"}, "conversation is too large"),
+            ("ollama", 400, {}, "supports tool calls"),
+        ):
+            with self.subTest(provider=name, status=status, metadata=metadata):
+                with patch.dict(os.environ, {"OPENAI_API_KEY": "fixture", "ANTHROPIC_API_KEY": "fixture"}):
+                    provider = Provider(name)
+                body = {"error": {**metadata, "message": "private provider details"}}
+                failure = HTTPError("https://example.test", status, "fixture", None,
+                                    BytesIO(json.dumps(body).encode()))
+                with patch("providers.urlopen", side_effect=failure), self.assertRaisesRegex(ProviderError, expected) as raised:
+                    provider.complete("test", [])
+                self.assertNotIn("private provider details", str(raised.exception))
+
+    def test_unreadable_http_error_and_network_timeout(self):
+        provider = Provider("ollama")
+        for failure, expected in (
+            (HTTPError("https://example.test", 503, "fixture", None, BytesIO(b"<html>")), "temporarily unavailable"),
+            (URLError(TimeoutError()), "timed out"),
+            (URLError(ConnectionRefusedError()), "local Ollama server"),
+        ):
+            with self.subTest(failure=failure), patch("providers.urlopen", side_effect=failure):
+                with self.assertRaisesRegex(ProviderError, expected):
+                    provider.complete("test", [])
+
+    def test_claude_separates_output_limit_from_context_limit(self):
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fixture"}):
+            provider = Provider("claude")
+        for reason, expected in (("max_tokens", "output limit.*thinking"),
+                                 ("model_context_window_exceeded", "conversation context")):
+            with self.subTest(reason=reason), patch.object(provider, "_post", return_value={"stop_reason": reason}) as post:
+                with self.assertRaisesRegex(ProviderError, expected):
+                    provider.complete("test", [])
+                self.assertEqual(post.call_args.args[0]["max_tokens"], MAX_OUTPUT_TOKENS["claude"])
+                self.assertGreater(MAX_OUTPUT_TOKENS["claude"], 480)
+
+
 class AgentTests(unittest.TestCase):
+    def test_instructor_followups_after_a_nullable_tool_call(self):
+        proposal = dict(event_name="Test Event", start="2026-12-20T14:00+03:00",
+                        end="2026-12-20T16:00+03:00", gems_per_player=10, eligible_players=None)
+        for message, count in (
+            ("All of our 50,000 active players are eligible.", 50000), ("It's 50000", 50000),
+            ("50000?", 50000), ("50000", 50000), ("50.000 players", 50000),
+            ("2.5 million players", 2500000), ("Our eligible pool now totals 50,000.", 50000),
+        ):
+            with self.subTest(message=message):
+                agent = Agent(Provider("ollama"), "structured")
+                self.assertEqual(agent.data.timezone_design, "validated-converter")
+                for name in ("check_rewards", "review_proposal"):
+                    schema = agent.data.tools[name]["parameters"]
+                    self.assertIn("eligible_players", schema["required"])
+                    self.assertEqual(schema["properties"]["eligible_players"]["type"], ["integer", "null"])
+                responses = [
+                    openai_reply(tool="review_proposal", arguments=proposal),
+                    openai_reply(tool="review_proposal", arguments={**proposal, "eligible_players": count}),
+                    openai_reply(text="Review complete."),
+                ]
+                with patch.object(agent.provider, "_post", side_effect=responses):
+                    missing = agent.reply("Review Test Event on 20 December 2026, 14:00 to 16:00, at 10 gems per player.")
+                    result = agent.reply(message)
+                self.assertEqual(missing.text, ASK_AUDIENCE)
+                self.assertEqual(missing.tools, [])
+                checked = result.tools[0]["result"]
+                self.assertEqual(checked["rewards"]["maximum_payout"], 10 * count)
+                self.assertEqual(checked["readiness"], READY if count == 50000 else CHANGES)
+
+    def test_reward_checks_need_a_grounded_positive_count(self):
+        for message, proposed in (
+            ("The eligible players get 50 gems each.", 50),
+            ("Check the rewards for these players on December 20.", 20),
+            ("Eligible players need to reach level 50.", 50),
+            ("The eligible pool now totals 50,000.", 5000),
+            ("Compare 40,000 players and 50,000 players.", 50000),
+            ("Eligible players: 0", 1),
+            ("Eligible players: -50", 50),
+        ):
+            with self.subTest(message=message):
+                agent = Agent(Provider("ollama"), "few-shot")
+                call = openai_reply(tool="check_rewards", arguments={"eligible_players": proposed, "gems_per_player": 10})
+                with patch.object(agent.provider, "_post", return_value=call):
+                    turn = agent.reply(message)
+                self.assertEqual(turn.text, ASK_AUDIENCE)
+                self.assertEqual(turn.tools, [])
+
     def test_openai_full_review_and_follow_up(self):
         arguments = {
             "event_name": "Meteor Convoy",
@@ -96,6 +207,7 @@ class AgentTests(unittest.TestCase):
 
     def test_claude_groups_results_and_preserves_assistant_blocks(self):
         blocks = [
+            {"type": "thinking", "thinking": "", "signature": "fixture"},
             {"type": "text", "text": "I will check that."},
             {"type": "tool_use", "id": "reward_1", "name": "check_rewards", "input": {"gems_per_player": 7, "eligible_players": 100}},
             {"type": "tool_use", "id": "reward_2", "name": "check_rewards", "input": {"gems_per_player": -5, "eligible_players": 100}},
@@ -194,6 +306,24 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(turn.audience_clarification)
         self.assertEqual(turn.tools, [])
 
+    def test_reward_followup_reuses_the_verified_audience_when_the_model_sends_null(self):
+        provider = Provider("ollama")
+        responses = [
+            openai_reply(tool="check_rewards", arguments={"gems_per_player": 30, "eligible_players": 50000}),
+            openai_reply(text="The reward exceeds both limits."),
+            openai_reply(tool="check_rewards", arguments={"gems_per_player": 20, "eligible_players": None}),
+            openai_reply(text="The event budget covers 40,000 players."),
+        ]
+        with patch.object(provider, "_post", side_effect=responses):
+            agent = Agent(provider, "structured")
+            agent.reply("Check 30 gems per player for 50,000 eligible players.")
+            followup = agent.reply("What if we keep 20 gems per player?")
+        entry = followup.tools[0]
+        self.assertIsNone(entry["arguments"]["eligible_players"])
+        self.assertEqual(entry["effective_arguments"]["eligible_players"], 50000)
+        self.assertEqual(entry["result"]["max_players_at_current_reward_within_budget"], 40000)
+        self.assertEqual(followup.readiness, CHANGES)
+
     def test_bare_reply_works_after_a_model_clarification(self):
         provider = Provider("ollama")
         responses = [
@@ -223,6 +353,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(player_counts("20 gems per player at 14:00 on December 15."), set())
         self.assertEqual(player_counts("There is 1 player."), {1})
         self.assertEqual(player_counts("Audience size: 50,000."), {50000})
+        self.assertEqual(player_counts("Audience size:50,000."), {50000})
         self.assertEqual(player_counts("Compare 40,000 players and 50 thousand eligible players."), {40000, 50000})
         self.assertEqual(player_counts("60k", allow_bare=True), {60000})
         self.assertEqual(player_counts("60k"), set())

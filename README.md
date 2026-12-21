@@ -20,7 +20,7 @@ Choose a provider, model, and prompt variant in the sidebar. **New chat** resets
 | Provider | Configuration | Default model |
 | --- | --- | --- |
 | Ollama | Start the local Ollama server and run `ollama pull qwen2.5:1.5b-instruct` if needed. | `qwen2.5:1.5b-instruct` |
-| OpenAI | Export `OPENAI_API_KEY` before launching the app. | `gpt-4o-mini` |
+| OpenAI | Export `OPENAI_API_KEY` before launching the app. | `gpt-6-luna` |
 | Claude | Appears in the sidebar when Streamlit starts with `ANTHROPIC_API_KEY` set. | `claude-haiku-5-5` |
 
 Use the provider's model ID for any tool-capable model your account can access. To load credentials from a local file, copy `.env.example` to `.env`, fill in your selected provider's key, and run `source .env` before starting Streamlit or the terminal app. The repository ignores `.env`.
@@ -51,5 +51,27 @@ python benchmark.py --provider ollama --output results/ollama-run.jsonl
 python benchmark.py --provider openai --case conflict-and-limits --output results/openai-smoke.jsonl
 python benchmark.py --provider claude --case conflict-and-limits --output results/claude-smoke.jsonl
 ```
+
+The Streamlit app, terminal and benchmark default to the updated [v2 prompts](prompts/v2). Each variant builds on the preceding one. The baseline includes the studio context, structured adds review instructions, and few-shot adds worked examples. The submitted [v1 prompts](prompts/v1) are available with `--prompt-version v1` in the benchmark.
+
+The reward and review schemas in v2 allow `null` for an unknown player count. Python asks for the count before computing a payout and accepts contextual replies such as “It's 50000,” “50.000 players,” and “2.5 million players.” It checks a model-proposed count against the producer's wording when it cannot parse the count directly.
+
+The default benchmark uses the original seven conversations. The [instructor suite](evaluation/instructor.json) adds nine independent conversations (15 turns per variant). It pairs UTC and Istanbul requests for the same clock time, checks a UTC slot that crosses midnight in Istanbul, and tries six answers to the same player-count question. Each answer starts from a fresh conversation. Expected results describe the intended behavior, so a repeated clarification on the second turn fails the tool check. The `expected.answer` field is a rubric for reviewing the written reply.
+
+```sh
+python benchmark.py --provider ollama --suite instructor --prompt-version v1 --output results/instructor-v1.jsonl
+```
+
+Each new trace records the suite and prompt version alongside the provider, model, and variant.
+
+OpenAI runs use GPT-6 Luna by default with Chat Completions function calling. The [model comparison](docs/report.md#openai-model-replacement) reports the v2 results for all three prompt variants on GPT-6 Luna and GPT-4o mini.
+
+### Compare timezone designs
+
+With the OpenAI key exported, run `.venv/bin/python compare_timezones.py` from the project directory. It reads the saved v1 OpenAI trace and runs the same two UTC cases and Istanbul control on all three v1 prompt variants with `gpt-4o-mini`. The **field** design puts the producer's clock times and source timezone on the scheduling tools. The **converter** design asks the model to call `convert_slot` first and pass its timestamps to the scheduling tool. Both use the same Python conversion and calendar checks.
+
+The comparison reports UTC and Istanbul passes separately, plus average tool and model calls per turn. Both designs must satisfy the original business checks. The converter may also call its helper and gets credit for the design only when the scheduling tool uses the helper's returned timestamps. The script saves one JSONL trace per design under `docs/` and reuses complete traces on subsequent runs. Each case and variant runs once per design.
+
+The Streamlit app and terminal use the validated converter by default. When the producer labels the requested interval as UTC, Python uses UTC for conversion. The tool trace keeps the model's original `arguments` and records `effective_arguments` when Python corrects the source zone.
 
 The benchmark records the raw model response, tool evidence, readiness, token counts, latency, and machine-checkable assertions. Use a fresh output filename for each run. See the [report](docs/report.md), [example conversations](docs/example-conversations.md), and [first Ollama run](docs/ollama-run.jsonl).

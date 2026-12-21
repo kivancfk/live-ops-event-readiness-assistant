@@ -1,6 +1,6 @@
 # Example conversations
 
-These examples come from the recorded Ollama benchmark and the live OpenAI smoke test. The verified findings come from the tool results. The raw replies are the model's generated wording.
+These examples come from the recorded Ollama benchmark, OpenAI smoke test and OpenAI model comparison. The verified findings come from the tool results. The raw replies are the model's generated wording.
 
 ## Meteor Convoy and its reward follow-up
 
@@ -44,4 +44,11 @@ These examples come from the recorded Ollama benchmark and the live OpenAI smoke
 
 **Raw reply excerpt:** “With 20 gems per player and an event budget of 800,000 gems, you can afford a maximum of 40,000 eligible players without exceeding the budget.” This reply followed one successful retry after an HTTP 503.
 
-[Complete Ollama tool traces and model replies](ollama-run.jsonl)
+## Meteor Convoy with GPT-6 Luna
+
+This v2 few-shot run used the same two Meteor Convoy messages.
+
+- **Initial review.** The assistant found the Season Finale overlap and proposed the 19:00–21:00 Istanbul slot. It explained that 30 gems for 50,000 players would cost 1,500,000 gems and that the reward could be at most 16 gems per player.
+- **Reward follow-up.** Luna called the reward tool with 20 gems and sent `null` for the count. The app filled in the previously verified 50,000 players. It displayed the 1,000,000-gem payout and the budget capacity of 40,000 players at 20 gems per player.
+
+[Live GPT-6 Luna and GPT-4o mini rerun](openai-meteor-carryover-v2.jsonl) · [Complete Ollama tool traces and model replies](ollama-run.jsonl)

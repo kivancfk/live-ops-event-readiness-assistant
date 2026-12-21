@@ -29,7 +29,7 @@ def show_turn(turn: Turn):
         with st.expander("Tool trace"):
             for entry in turn.tools:
                 st.code(entry["tool"], language=None)
-                st.json({"arguments": entry["arguments"], "result": entry["result"]}, expanded=False)
+                st.json({key: value for key, value in entry.items() if key != "tool"}, expanded=False)
 
 
 def main():

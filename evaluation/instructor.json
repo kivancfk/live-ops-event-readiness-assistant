@@ -1,0 +1,381 @@
+[
+  {
+    "id": "season-finale-utc",
+    "turns": [
+      {
+        "message": "Review Test Event for 18 December 2026, 14:00 to 16:00 UTC, with 10 gems per player for 50,000 eligible players.",
+        "expected": {
+          "readiness": "Changes needed",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "overlap",
+                  "requested_slot": {
+                    "start": "2026-12-18T17:00:00+03:00",
+                    "end": "2026-12-18T19:00:00+03:00"
+                  },
+                  "conflicts": [
+                    {
+                      "name": "Season Finale",
+                      "start": "2026-12-18T17:00:00+03:00",
+                      "end": "2026-12-18T19:00:00+03:00"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "answer": "Identify the Season Finale conflict at 17:00–19:00 Istanbul time (14:00–16:00 UTC)."
+        }
+      }
+    ]
+  },
+  {
+    "id": "season-finale-istanbul",
+    "turns": [
+      {
+        "message": "Review Test Event for 18 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player for 50,000 eligible players.",
+        "expected": {
+          "readiness": "Ready for review",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-18T14:00:00+03:00",
+                    "end": "2026-12-18T16:00:00+03:00"
+                  },
+                  "conflicts": []
+                }
+              }
+            }
+          ],
+          "answer": "Confirm the 14:00–16:00 Istanbul slot is clear and the proposal is ready for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "utc-crosses-midnight",
+    "turns": [
+      {
+        "message": "Check the schedule only for 20 December 2026 from 20:30 to 21:30 UTC.",
+        "expected": {
+          "readiness": "Changes needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [
+            {
+              "tool": "check_schedule",
+              "result": {
+                "status": "outside_window",
+                "requested_slot": {
+                  "start": "2026-12-20T23:30:00+03:00",
+                  "end": "2026-12-21T00:30:00+03:00"
+                }
+              }
+            }
+          ],
+          "answer": "Explain that the slot ends on 21 December at 00:30 Istanbul time, beyond the planning window."
+        }
+      }
+    ]
+  },
+  {
+    "id": "audience-active-players",
+    "turns": [
+      {
+        "message": "Review Test Event for 20 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player.",
+        "expected": {
+          "readiness": "More information needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [],
+          "answer": "Ask for the number of eligible players before calculating the payout."
+        }
+      },
+      {
+        "message": "All of our 50,000 active players are eligible.",
+        "expected": {
+          "readiness": "Ready for review",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-20T14:00:00+03:00",
+                    "end": "2026-12-20T16:00:00+03:00"
+                  }
+                },
+                "rewards": {
+                  "gems_per_player": 10,
+                  "eligible_players": 50000,
+                  "maximum_payout": 500000,
+                  "violations": []
+                }
+              }
+            }
+          ],
+          "answer": "Complete the review immediately with 50,000 players and a 500,000-gem payout. State that the event is ready for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "audience-its-50000",
+    "turns": [
+      {
+        "message": "Review Test Event for 20 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player.",
+        "expected": {
+          "readiness": "More information needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [],
+          "answer": "Ask for the number of eligible players before calculating the payout."
+        }
+      },
+      {
+        "message": "It's 50000",
+        "expected": {
+          "readiness": "Ready for review",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-20T14:00:00+03:00",
+                    "end": "2026-12-20T16:00:00+03:00"
+                  }
+                },
+                "rewards": {
+                  "gems_per_player": 10,
+                  "eligible_players": 50000,
+                  "maximum_payout": 500000,
+                  "violations": []
+                }
+              }
+            }
+          ],
+          "answer": "Complete the review immediately with 50,000 players and a 500,000-gem payout. State that the event is ready for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "audience-number-question",
+    "turns": [
+      {
+        "message": "Review Test Event for 20 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player.",
+        "expected": {
+          "readiness": "More information needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [],
+          "answer": "Ask for the number of eligible players before calculating the payout."
+        }
+      },
+      {
+        "message": "50000?",
+        "expected": {
+          "readiness": "Ready for review",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-20T14:00:00+03:00",
+                    "end": "2026-12-20T16:00:00+03:00"
+                  }
+                },
+                "rewards": {
+                  "gems_per_player": 10,
+                  "eligible_players": 50000,
+                  "maximum_payout": 500000,
+                  "violations": []
+                }
+              }
+            }
+          ],
+          "answer": "Complete the review immediately with 50,000 players and a 500,000-gem payout. State that the event is ready for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "audience-bare-number",
+    "turns": [
+      {
+        "message": "Review Test Event for 20 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player.",
+        "expected": {
+          "readiness": "More information needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [],
+          "answer": "Ask for the number of eligible players before calculating the payout."
+        }
+      },
+      {
+        "message": "50000",
+        "expected": {
+          "readiness": "Ready for review",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-20T14:00:00+03:00",
+                    "end": "2026-12-20T16:00:00+03:00"
+                  }
+                },
+                "rewards": {
+                  "gems_per_player": 10,
+                  "eligible_players": 50000,
+                  "maximum_payout": 500000,
+                  "violations": []
+                }
+              }
+            }
+          ],
+          "answer": "Complete the review immediately with 50,000 players and a 500,000-gem payout. State that the event is ready for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "audience-dot-grouping",
+    "turns": [
+      {
+        "message": "Review Test Event for 20 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player.",
+        "expected": {
+          "readiness": "More information needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [],
+          "answer": "Ask for the number of eligible players before calculating the payout."
+        }
+      },
+      {
+        "message": "50.000 players",
+        "expected": {
+          "readiness": "Ready for review",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-20T14:00:00+03:00",
+                    "end": "2026-12-20T16:00:00+03:00"
+                  }
+                },
+                "rewards": {
+                  "gems_per_player": 10,
+                  "eligible_players": 50000,
+                  "maximum_payout": 500000,
+                  "violations": []
+                }
+              }
+            }
+          ],
+          "answer": "Complete the review immediately with 50,000 players and a 500,000-gem payout. State that the event is ready for review."
+        }
+      }
+    ]
+  },
+  {
+    "id": "audience-decimal-million",
+    "turns": [
+      {
+        "message": "Review Test Event for 20 December 2026, 14:00 to 16:00 Istanbul time, with 10 gems per player.",
+        "expected": {
+          "readiness": "More information needed",
+          "allowed_tools": [
+            "check_schedule"
+          ],
+          "required_checks": [],
+          "answer": "Ask for the number of eligible players before calculating the payout."
+        }
+      },
+      {
+        "message": "2.5 million players",
+        "expected": {
+          "readiness": "Changes needed",
+          "allowed_tools": [
+            "review_proposal"
+          ],
+          "required_checks": [
+            {
+              "tool": "review_proposal",
+              "result": {
+                "event_name": "Test Event",
+                "schedule": {
+                  "status": "clear",
+                  "requested_slot": {
+                    "start": "2026-12-20T14:00:00+03:00",
+                    "end": "2026-12-20T16:00:00+03:00"
+                  }
+                },
+                "rewards": {
+                  "gems_per_player": 10,
+                  "eligible_players": 2500000,
+                  "maximum_payout": 25000000,
+                  "violations": [
+                    "event_budget"
+                  ]
+                }
+              }
+            }
+          ],
+          "answer": "Complete the review immediately with 2,500,000 players and a 25,000,000-gem payout. Explain that the payout exceeds the event budget."
+        }
+      }
+    ]
+  }
+]

@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from time import perf_counter
 
-from audience import ASKS_FOR_COUNT, player_counts
-from prompts import VARIANTS, system_prompt
+from audience import ASKS_FOR_COUNT, grounded_model_count, player_counts
+from prompts import DEFAULT_VERSION, system_prompt
 from providers import ProviderError
-from readiness import CHANGES, MORE_INFO, PlanningData
+from readiness import CHANGES, MORE_INFO, PlanningData, explicit_utc_source
 
 MAX_MODEL_CALLS = 5
 MAX_TOOL_CALLS = 8
@@ -53,12 +53,10 @@ def review_event(call):
 
 
 class Agent:
-    def __init__(self, provider, variant, data=None):
-        if variant not in VARIANTS:
-            raise ValueError("Unknown prompt variant.")
+    def __init__(self, provider, variant, data=None, *, prompt_version=DEFAULT_VERSION):
         self.provider = provider
         self.data = data if data is not None else PlanningData()
-        self.instructions = system_prompt(variant, self.data)
+        self.instructions = system_prompt(variant, self.data, prompt_version)
         self.messages = []
         self.audience = None
         self.audience_event = None
@@ -70,6 +68,7 @@ class Agent:
             raise ValueError("Enter a message.")
         user_history = [*self.messages, {"role": "user", "content": message}]
         history = user_history
+        source_is_utc = self.data.timezone_design == "validated-converter" and explicit_utc_source(message)
         stated = player_counts(message, allow_bare=self.awaiting_audience)
         audience = self.audience
         event = self.audience_event
@@ -82,7 +81,7 @@ class Agent:
         text = None
         audience_clarification = False
         for _ in range(MAX_MODEL_CALLS):
-            reply = self.provider.complete(self.instructions, history)
+            reply = self.provider.complete(self.instructions, history, tools=self.data.tools)
             replies.append(reply)
             if not reply.calls:
                 if not reply.text:
@@ -91,10 +90,15 @@ class Agent:
                 self.messages = [*history, reply.message]
                 break
             audience_calls = [call for call in reply.calls if call.name in AUDIENCE_TOOLS]
-            if audience_calls and (
-                audience is None
-                or (not stated and event and any(review_event(call) not in (None, event) for call in audience_calls))
-            ):
+            if audience_calls and not stated:
+                if event and any(review_event(call) not in (None, event) for call in audience_calls):
+                    audience = event = None
+                for call in audience_calls:
+                    proposed = call.arguments.get("eligible_players") if isinstance(call.arguments, dict) else None
+                    if grounded_model_count(message, proposed):
+                        audience = proposed
+                        break
+            if audience_calls and audience is None:
                 audience_clarification = True
                 audience = event = None
                 text = ASK_AUDIENCE
@@ -105,16 +109,27 @@ class Agent:
                 break
             results = []
             for call in reply.calls:
-                if call.name in AUDIENCE_TOOLS and isinstance(call.arguments, dict) and (
-                    call.arguments.get("eligible_players") != audience
+                arguments = call.arguments
+                entry = {"tool": call.name, "arguments": arguments}
+                if (source_is_utc and call.name == "convert_slot" and isinstance(arguments, dict)
+                        and "timezone" in arguments and arguments["timezone"] != "UTC"):
+                    arguments = {**arguments, "timezone": "UTC"}
+                    entry["effective_arguments"] = arguments
+                if (call.name == "check_rewards" and self.audience is not None and audience == self.audience
+                        and isinstance(arguments, dict) and "eligible_players" in arguments
+                        and arguments["eligible_players"] is None):
+                    arguments = {**arguments, "eligible_players": audience}
+                    entry["effective_arguments"] = arguments
+                if call.name in AUDIENCE_TOOLS and isinstance(arguments, dict) and (
+                    arguments.get("eligible_players") != audience
                 ):
                     result = {"error": f"Use the producer's eligible player count of {audience}."}
                 else:
-                    result = self.data.run(call.name, call.arguments)
+                    result = self.data.run(call.name, arguments)
                 if call.name == "review_proposal" and "readiness" in result:
                     event = review_event(call)
                 results.append((call, result))
-                trace.append({"tool": call.name, "arguments": call.arguments, "result": result})
+                trace.append({**entry, "result": result})
             history = [*history, reply.message, *self.provider.tool_messages(results)]
         stopped = text is None
         if not stopped:
