@@ -53,10 +53,12 @@ def review_event(call):
 
 
 class Agent:
-    def __init__(self, provider, variant, data=None, *, prompt_version=DEFAULT_VERSION):
+    def __init__(self, provider, variant, data=None, *, prompt_version=DEFAULT_VERSION, assistant_name=None):
         self.provider = provider
         self.data = data if data is not None else PlanningData()
         self.instructions = system_prompt(variant, self.data, prompt_version)
+        if assistant_name:
+            self.instructions += f"\n\nYour nickname in this chat is {assistant_name}."
         self.messages = []
         self.audience = None
         self.audience_event = None

@@ -17,11 +17,13 @@ DEFAULT_MODELS = {
     "ollama": "qwen2.5:1.5b-instruct",
 }
 API_KEYS = {"openai": "OPENAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}
+OLLAMA_URL = "http://127.0.0.1:11434"
 ENDPOINTS = {
     "openai": "https://api.openai.com/v1/chat/completions",
     "claude": "https://api.anthropic.com/v1/messages",
-    "ollama": "http://127.0.0.1:11434/v1/chat/completions",
+    "ollama": f"{OLLAMA_URL}/v1/chat/completions",
 }
+OPENAI_NO_REASONING_MODELS = {"gpt-6-luna", "gpt-5.4-mini"}
 MAX_OUTPUT_TOKENS = {"openai": 480, "claude": 4096, "ollama": 480}
 PROVIDER_LABELS = {"openai": "OpenAI", "claude": "Claude", "ollama": "Ollama"}
 SPEND_LIMIT_CODES = {
@@ -34,6 +36,19 @@ TIMEOUT = 45
 
 class ProviderError(Exception):
     pass
+
+
+def ollama_models():
+    """Read the model tags from the same local server used for chat."""
+    try:
+        with urlopen(f"{OLLAMA_URL}/api/tags", timeout=2) as response:
+            models = json.load(response)["models"]
+        if not isinstance(models, list):
+            raise ValueError("Expected a list of model tags.")
+    except (OSError, HTTPException, ValueError, TypeError, KeyError) as exc:
+        raise ProviderError("Could not load Ollama models. Check that the local server is running.") from exc
+    return tuple(sorted({model["name"] for model in models
+                         if isinstance(model, dict) and isinstance(model.get("name"), str) and model["name"]}))
 
 
 @dataclass(frozen=True)
@@ -166,8 +181,8 @@ class Provider:
             payload.update(max_tokens=MAX_OUTPUT_TOKENS[self.name], temperature=0.0)
         else:
             payload["max_completion_tokens"] = MAX_OUTPUT_TOKENS[self.name]
-            if self.model == "gpt-6-luna":
-                # Chat Completions only supports function calls on Luna without reasoning.
+            if self.model in OPENAI_NO_REASONING_MODELS:
+                # These models require reasoning to be off for tools in Chat Completions.
                 payload["reasoning_effort"] = "none"
         data = self._post(payload)
         choice = data["choices"][0]

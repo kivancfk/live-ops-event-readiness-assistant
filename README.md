@@ -15,7 +15,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run ui.py --server.address 127.0.0.1
 ```
 
-Choose a provider, model, and prompt variant in the sidebar. **New chat** resets conversation history. A successful tool call gives you a checked summary, and the **Tool trace** and **Model reply** panels show the inputs, results, and model wording. Changing providers, models, or prompts starts a fresh chat.
+Choose a provider, model, and prompt variant in Scout's sidebar. Ollama's model dropdown shows the tags reported by your local server. OpenAI offers GPT-6 Luna, GPT-5.4 mini, and legacy GPT-4o mini. Cloud model dropdowns also accept a custom model ID. **New chat** resets conversation history. A successful tool call gives you a checked summary, and the **Tool trace** and **Model reply** panels show the inputs, results, and model wording. Changing providers, models, or prompts starts a fresh chat.
 
 | Provider | Configuration | Default model |
 | --- | --- | --- |
