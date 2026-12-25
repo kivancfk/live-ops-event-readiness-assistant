@@ -4,34 +4,127 @@ Built for **Homework 01 in the Prompt Engineering course**. The project compares
 
 An English-language chatbot for a fictional mobile game studio. A producer proposes an event, and the assistant checks its calendar slot and gem rewards. It shows conflicts, the next slot of the same duration, and the largest reward that fits both the per-player cap and the event budget. Its tools read only the sample calendar and reward policy.
 
-## Run the chat UI
+## Set up Scout
 
-From this directory, use Python 3.11 or later.
+Use Python 3.11 or later. If you are starting from GitHub, clone the repository. The commands below use a macOS or Linux shell.
+
+```sh
+git clone https://github.com/kivancfk/live-ops-event-readiness-assistant.git
+cd live-ops-event-readiness-assistant
+```
+
+From the project directory, create a virtual environment and install Streamlit.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+```
+
+Set up either provider below, or both if you want to compare them.
+
+### Ollama and local models
+
+Install Ollama for your operating system. On macOS, drag Ollama into Applications, open it, and follow its prompt to install the command-line tool if needed. If Ollama's local server is stopped, run `ollama serve` in a separate terminal and leave it running. [Download Ollama](https://ollama.com/download) · [Ollama CLI reference](https://docs.ollama.com/cli)
+
+Download the project's smaller default model, then check the installed model list.
+
+```sh
+ollama pull qwen2.5:1.5b-instruct
+ollama list
+```
+
+For a larger local alternative, run `ollama pull qwen2.5:7b-instruct`. In Scout, select **Ollama (local)** and pick an installed tag from the **Model** dropdown. If a newly downloaded tag is missing, wait 30 seconds and reload Scout. [Qwen2.5 model tags](https://ollama.com/library/qwen2.5/tags)
+
+### Save an OpenAI API key
+
+Create a secret key in your OpenAI API project. [OpenAI API keys](https://platform.openai.com/api-keys)
+
+From the project directory, create a private local copy of the environment template. The copy command preserves an existing `.env`.
+
+```sh
+cp -n .env.example .env
+chmod 600 .env
+```
+
+Open `.env` in a text editor, for example with `nano .env`, and replace the empty `OPENAI_API_KEY` value with your key. Keep the quotes and the `export` keyword.
+
+```sh
+export OPENAI_API_KEY="your-key"
+```
+
+Save the file. In nano, press **Ctrl+O**, **Enter**, then **Ctrl+X**. The repository ignores `.env`. Keep your real key in that local file and share `.env.example` as the template. Load the key from the same terminal you will use to start Scout. Repeat this step in a new terminal.
+
+```sh
+source .env
+```
+
+In Scout, select **OpenAI** and choose a model. **GPT-6 Luna** (`gpt-6-luna`) is the default. The dropdown also offers GPT-5.4 mini and legacy GPT-4o mini. Cloud model dropdowns accept a custom model ID for tool-capable models available to your account. For Claude, set `ANTHROPIC_API_KEY` in `.env` and load the file before starting Scout to see Claude in the sidebar.
+
+### Start the chat UI
+
+With the virtual environment active and your chosen provider set up, run Streamlit from the project directory.
+
+```sh
 python -m streamlit run ui.py --server.address 127.0.0.1
 ```
 
-Choose a provider, model, and prompt variant in Scout's sidebar. Ollama's model dropdown shows the tags reported by your local server. OpenAI offers GPT-6 Luna, GPT-5.4 mini, and legacy GPT-4o mini. Cloud model dropdowns also accept a custom model ID. **New chat** resets conversation history. A successful tool call gives you a checked summary, and the **Tool trace** and **Model reply** panels show the inputs, results, and model wording. Changing providers, models, or prompts starts a fresh chat.
+Open the local URL printed in the terminal, usually [http://127.0.0.1:8501](http://127.0.0.1:8501). Choose a **Provider**, **Model**, and **Prompt variant** in the sidebar. Paste your message into the chat box at the bottom and press Enter.
 
-| Provider | Configuration | Default model |
-| --- | --- | --- |
-| Ollama | Start the local Ollama server and run `ollama pull qwen2.5:1.5b-instruct` if needed. | `qwen2.5:1.5b-instruct` |
-| OpenAI | Export `OPENAI_API_KEY` before launching the app. | `gpt-6-luna` |
-| Claude | Appears in the sidebar when Streamlit starts with `ANTHROPIC_API_KEY` set. | `claude-haiku-5-5` |
+## Prompts to try in Scout
 
-Use the provider's model ID for any tool-capable model your account can access. To load credentials from a local file, copy `.env.example` to `.env`, fill in your selected provider's key, and run `source .env` before starting Streamlit or the terminal app. The repository ignores `.env`.
+The fictional calendar covers **14–20 December 2026** in Istanbul time. Use the dates below to test the supplied calendar and reward policy.
 
-## Try a review
+### Full review and reward follow-up
+
+Start with this proposal.
 
 > Review Meteor Convoy for 18 December 2026, 18:00 to 20:00 Istanbul time, with 30 gems per player and 50,000 eligible players.
 
-The sample calendar covers 14–20 December 2026 in Istanbul time. A correct review finds the Season Finale overlap, the next slot from 19:00 to 21:00, and a maximum reward of 16 gems per player at the proposed audience size. For a two-turn local demo, choose **baseline** and follow up with *“Keep 20 gems per player. How many players can we afford under the current budget? Just check the rewards.”* The verified calculation covers up to 40,000 players.
+Look for **Changes needed**, a Season Finale overlap, and a next available slot of **19:00–21:00**. The payout is **1,500,000 gems**, and the maximum reward for that audience is **16 gems per player**.
 
-The same flow is available in the terminal.
+In the same chat, send this follow-up.
+
+> Keep 20 gems per player. How many players can we afford under the current budget? Just check the rewards.
+
+Scout should retain the audience of 50,000. At 20 gems each, that audience would cost **1,000,000 gems**. The **800,000-gem** budget can cover **40,000 players**.
+
+### Missing player count
+
+Select **New chat** and send this proposal.
+
+> Review Supply Drop for 15 December 2026, 10:00 to 11:00 Istanbul time, with a reward of 10 gems per player.
+
+Scout should ask how many players are eligible. Reply in the same chat.
+
+> There are 60,000 eligible players. Please review the full proposal.
+
+Check for **Ready for review** and a **600,000-gem** maximum payout.
+
+### Schedule only in UTC
+
+Select **New chat** and send this request.
+
+> Check the schedule only. Can we run an event from 07:00 to 09:00 UTC on 16 December 2026?
+
+The requested slot is **10:00–12:00 Istanbul time** and overlaps server maintenance. The next two-hour slot is **11:00–13:00 Istanbul time** (**08:00–10:00 UTC**).
+
+## Compare the prompt variants in the UI
+
+The **Prompt variant** dropdown controls Scout's instructions. The messages above are the producer's inputs, which you can reuse for each variant.
+
+| Variant | What it adds |
+| --- | --- |
+| **baseline** | The studio context and basic review instructions |
+| **structured** | More explicit rules for choosing tools and handling follow-ups |
+| **few-shot** | The structured instructions plus worked examples |
+
+1. Keep the **Provider** and **Model** fixed. Select **baseline**, click **New chat**, and send the two Meteor Convoy messages in order.
+2. Open **Tool trace** to check which tools ran, what inputs Scout used, and what they returned. Open **Model reply** when shown to compare the model's wording with the verified summary.
+3. Select **structured** and repeat the same two messages in the fresh chat. Repeat with **few-shot**.
+4. Compare the verdict, retained player count, payout, and any skipped or redundant tool calls. Repeat with the missing-count and UTC cases to see how each variant handles those inputs.
+
+## Use Scout from the terminal
 
 ```sh
 python app.py --provider ollama --variant baseline
